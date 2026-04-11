@@ -2,7 +2,7 @@
 
 This plugin shows notes with statuses in a kanban board.
 
-When you open a status on the sidebar, the note list is replaced with 4 columns:
+When you click on "Status" in the sidebar, the note editor is replaced with a kanban board with 4 columns:
 
 - Active
 - On Hold
