@@ -1,7 +1,7 @@
 {
   "name": "status-kanban",
   "main": "./lib/index.js",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Show notes with statuses in a kanban board",
   "keywords": [
     "inkdrop"
