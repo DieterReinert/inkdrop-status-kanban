@@ -348,24 +348,9 @@ function getNotePreview(body, maxLength) {
 
 async function updateNoteStatus(noteId, status) {
   const currentNoteId = inkdrop.store.getState().editingNote?._id
-
-  if (currentNoteId === noteId) {
-    const commandByStatus = {
-      active: 'editor:change-note-status-active',
-      onHold: 'editor:change-note-status-onhold',
-      completed: 'editor:change-note-status-completed',
-      dropped: 'editor:change-note-status-dropped'
-    }
-    const command = commandByStatus[status]
-
-    if (command) {
-      inkdrop.commands.dispatch(document.body, command)
-      return
-    }
-  }
-
-  const db = getLocalDB()
-  const note = await db.notes.get(noteId)
+  const timestamp = Date.now()
+  const { Note } = require('inkdrop').models
+  const note = await Note.loadWithId(noteId)
 
   if (!note) {
     throw new Error('Note not found.')
@@ -375,11 +360,20 @@ async function updateNoteStatus(noteId, status) {
     return
   }
 
-  await db.notes.put({
-    ...note,
-    status,
-    updatedAt: Date.now()
-  })
+  note.status = status
+  note.updatedAt = timestamp
+  await note.save()
+
+  if (currentNoteId === noteId) {
+    const { actions } = require('inkdrop')
+
+    inkdrop.store.dispatch(
+      actions.editingNote.update({
+        status,
+        updatedAt: timestamp
+      })
+    )
+  }
 }
 
 function getLocalDB() {
