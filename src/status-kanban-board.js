@@ -234,7 +234,7 @@ function createEmptyColumns() {
 }
 
 async function loadColumns() {
-  const db = inkdrop.main.dataStore.getLocalDB()
+  const db = getLocalDB()
   const columns = await Promise.all(
     STATUSES.map(async status => ({
       status: status.value,
@@ -364,7 +364,7 @@ async function updateNoteStatus(noteId, status) {
     }
   }
 
-  const db = inkdrop.main.dataStore.getLocalDB()
+  const db = getLocalDB()
   const note = await db.notes.get(noteId)
 
   if (!note) {
@@ -380,4 +380,18 @@ async function updateNoteStatus(noteId, status) {
     status,
     updatedAt: Date.now()
   })
+}
+
+function getLocalDB() {
+  if (inkdrop.localDB) {
+    return inkdrop.localDB
+  }
+
+  const legacyDB = inkdrop.main?.dataStore?.getLocalDB?.()
+
+  if (legacyDB) {
+    return legacyDB
+  }
+
+  throw new Error('Local database is not available.')
 }
