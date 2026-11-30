@@ -257,7 +257,7 @@ async function findAllNotesWithStatus(db, status) {
       sort: [{ updatedAt: 'desc' }],
       includeDocs: true
     })
-    const currentDocs = result.docs || []
+    const currentDocs = result.docs || (await Promise.all((result.rows || []).map(row => row.doc || db.notes.get(row._id)))).filter(Boolean)
 
     docs.push(...currentDocs)
 
