@@ -23,8 +23,11 @@ export function hideBoard() {
 }
 
 export function toggleBoard() {
-  boardOpen = !boardOpen
-  emit()
+  if (boardOpen) {
+    hideBoard()
+  } else {
+    showBoard()
+  }
 }
 
 export function subscribe(listener) {

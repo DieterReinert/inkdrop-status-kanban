@@ -2,6 +2,17 @@ import createStatusKanbanEditorLayout from './status-kanban-mde-layout'
 import createStatusKanbanStatusSection from './status-kanban-status-section'
 import { hideBoard, showBoard, toggleBoard } from './status-kanban-state'
 
+// Inkdrop v6 does not redraw a layout when a component class is re-registered,
+// so set each layout that holds the editor again to pick up the new class.
+function refreshEditorLayouts() {
+  for (const name of ['main:full', 'main:slim', 'main:distraction-free']) {
+    const components = inkdrop.layouts.getLayout(name)
+    if (components) {
+      inkdrop.layouts.setLayout(name, [...components])
+    }
+  }
+}
+
 class Plugin {
   originalEditorLayout = null
   originalStatusSection = null
@@ -44,6 +55,8 @@ class Plugin {
       )
     }
 
+    refreshEditorLayouts()
+
     this.sub = inkdrop.commands.add(document.body, {
       'status-kanban:show': showBoard,
       'status-kanban:hide': hideBoard,
@@ -68,6 +81,7 @@ class Plugin {
 
     if (this.originalEditorLayout) {
       inkdrop.components.registerClass(this.originalEditorLayout, 'EditorLayout')
+      refreshEditorLayouts()
     }
   }
 }
