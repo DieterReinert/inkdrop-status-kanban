@@ -19,6 +19,8 @@ const STATUSES = [
   }
 ]
 const PAGE_LIMIT = 100
+// Reopening the board must wait for moves started by the previous mount.
+const pendingSaves = new Map()
 
 export default function StatusKanbanBoard({ onOpenNote }) {
   const [columns, setColumns] = useState(createEmptyColumns)
@@ -35,7 +37,6 @@ export default function StatusKanbanBoard({ onOpenNote }) {
   const snippetLength = inkdrop.config.get('status-kanban.snippetLength') || 160
 
   useEffect(() => {
-    let cancelled = false
     const currentLoadId = ++loadIdRef.current
 
     setIsLoading(true)
@@ -43,15 +44,15 @@ export default function StatusKanbanBoard({ onOpenNote }) {
 
     loadColumns()
       .then(nextColumns => {
-        if (cancelled || loadIdRef.current !== currentLoadId) return
+        if (loadIdRef.current !== currentLoadId) return
         setColumns(nextColumns)
       })
       .catch(error => {
-        if (cancelled || loadIdRef.current !== currentLoadId) return
+        if (loadIdRef.current !== currentLoadId) return
         setError(error.message)
       })
       .finally(() => {
-        if (cancelled || loadIdRef.current !== currentLoadId) return
+        if (loadIdRef.current !== currentLoadId) return
         setIsLoading(false)
       })
 
@@ -61,7 +62,7 @@ export default function StatusKanbanBoard({ onOpenNote }) {
     })
 
     return () => {
-      cancelled = true
+      loadIdRef.current++
       unsubscribe()
     }
   }, [])
@@ -80,14 +81,11 @@ export default function StatusKanbanBoard({ onOpenNote }) {
     [onOpenNote]
   )
 
-  const handleDragStart = useCallback((event, noteId, fromStatus) => {
-    dragNoteRef.current = {
-      noteId,
-      fromStatus
-    }
-    setDraggedNoteId(noteId)
+  const handleDragStart = useCallback((event, note, fromStatus) => {
+    dragNoteRef.current = { note, fromStatus }
+    setDraggedNoteId(note._id)
     event.dataTransfer.effectAllowed = 'move'
-    event.dataTransfer.setData('text/plain', noteId)
+    event.dataTransfer.setData('text/plain', note._id)
   }, [])
 
   const handleDragEnd = useCallback(() => {
@@ -118,20 +116,30 @@ export default function StatusKanbanBoard({ onOpenNote }) {
         return
       }
 
-      const previousColumns = columns
-      setColumns(moveNoteToStatus(columns, draggedNote.noteId, nextStatus))
+      const { note, fromStatus } = draggedNote
+      const id = note._id
+      const timestamp = Date.now()
+      const loadId = loadIdRef.current
+      setColumns(current => moveNoteToStatus(current, id, nextStatus, timestamp))
 
-      try {
-        await updateNoteStatus(draggedNote.noteId, nextStatus)
-      } catch (error) {
-        setColumns(previousColumns)
-        inkdrop.notifications.addError('Status Kanban', {
-          detail: error.message,
-          dismissable: true
-        })
+      // Serialize only moves of this note. Each save carries its last committed
+      // position forward, even when several consecutive attempts fail.
+      const previous = pendingSaves.get(id) ?? Promise.resolve({
+        status: fromStatus, updatedAt: note.updatedAt
+      })
+      const save = previous.then(position =>
+        updateNoteStatus(id, nextStatus, timestamp, position)
+      )
+      pendingSaves.set(id, save)
+      const committed = await save
+      if (pendingSaves.get(id) !== save) return
+      pendingSaves.delete(id)
+      if (loadIdRef.current === loadId &&
+          (committed.status !== nextStatus || committed.updatedAt !== timestamp)) {
+        setColumns(current => moveNoteToStatus(current, id, committed.status, committed.updatedAt ?? 0))
       }
     },
-    [columns]
+    []
   )
 
   if (isLoading) {
@@ -159,6 +167,13 @@ export default function StatusKanbanBoard({ onOpenNote }) {
           className={`status-kanban-board__column ${
             dropTargetStatus === column.status ? 'is-drop-target' : ''
           }`}
+          onDragOver={event => handleDragOverColumn(event, column.status)}
+          onDragLeave={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) {
+              setDropTargetStatus(current => current === column.status ? null : current)
+            }
+          }}
+          onDrop={event => handleDropOnColumn(event, column.status)}
         >
           <div className="status-kanban-board__column-header">
             <span className="status-kanban-board__column-title">
@@ -169,11 +184,7 @@ export default function StatusKanbanBoard({ onOpenNote }) {
             </span>
           </div>
 
-          <div
-            className="status-kanban-board__cards"
-            onDragOver={event => handleDragOverColumn(event, column.status)}
-            onDrop={event => handleDropOnColumn(event, column.status)}
-          >
+          <div className="status-kanban-board__cards">
             {column.notes.length === 0 ? (
               <div className="status-kanban-board__empty-column">No notes</div>
             ) : (
@@ -192,7 +203,7 @@ export default function StatusKanbanBoard({ onOpenNote }) {
                     draggable
                     onClick={() => handleOpenNote(note._id)}
                     onDragStart={event =>
-                      handleDragStart(event, note._id, column.status)
+                      handleDragStart(event, note, column.status)
                     }
                     onDragEnd={handleDragEnd}
                   >
@@ -204,9 +215,9 @@ export default function StatusKanbanBoard({ onOpenNote }) {
                     )}
                     {tagNames.length > 0 && (
                       <div className="status-kanban-card__tags">
-                        {tagNames.map(tagName => (
+                        {tagNames.map((tagName, index) => (
                           <span
-                            key={`${note._id}-${tagName}`}
+                            key={index}
                             className="status-kanban-card__tag"
                           >
                             {tagName}
@@ -234,6 +245,7 @@ function createEmptyColumns() {
 }
 
 async function loadColumns() {
+  if (pendingSaves.size) await Promise.all(pendingSaves.values())
   const db = getLocalDB()
   const columns = await Promise.all(
     STATUSES.map(async status => ({
@@ -247,8 +259,9 @@ async function loadColumns() {
 }
 
 async function findAllNotesWithStatus(db, status) {
-  const docs = []
+  const docs = new Map()
   let skip = 0
+  let previousIds
 
   while (true) {
     const result = await db.notes.findWithStatus(status, {
@@ -257,27 +270,39 @@ async function findAllNotesWithStatus(db, status) {
       sort: [{ updatedAt: 'desc' }],
       includeDocs: true
     })
-    const currentDocs = result.docs ?? await Promise.all(
-      (result.rows ?? []).map(row => {
-        if (row.doc) return row.doc
-        const id = row.id ?? row._id
-        return id && db.notes.get(id)
-      })
-    )
-
-    docs.push(...currentDocs.filter(Boolean))
+    const page = result.docs ?? result.rows ?? []
+    const currentDocs = result.docs ?? await Promise.all(page.map(async row => {
+      if (!row || row.value?.deleted) return
+      if (row.doc) return row.doc
+      const id = row.id ?? row._id
+      if (!id) return
+      try {
+        return await db.notes.get(id)
+      } catch (error) {
+        if (!isMissingNote(error)) throw error
+      }
+    }))
+    for (const doc of currentDocs) {
+      if (doc && !doc._deleted) docs.set(doc._id, doc)
+    }
 
     // Inkdrop 6.2+ advances the cursor before dropping deleted notes from rows.
     if (result.cursor === null) break
-    if (result.cursor?.skip > skip) {
+    if (result.cursor !== undefined) {
+      if (!(result.cursor.skip > skip)) throw new Error('Invalid status query cursor.')
       skip = result.cursor.skip
     } else {
-      if (currentDocs.length < PAGE_LIMIT) break
-      skip += currentDocs.length
+      if (page.length < PAGE_LIMIT) break
+      const ids = page.map(row => row?.id ?? row?._id ?? row?.doc?._id)
+      if (previousIds && ids.every((id, i) => id && id === previousIds[i])) {
+        throw new Error('Repeated status query page.')
+      }
+      previousIds = ids
+      skip += page.length
     }
   }
 
-  return docs.sort(sortNotes)
+  return [...docs.values()].sort(sortNotes)
 }
 
 function sortNotes(a, b) {
@@ -302,7 +327,7 @@ function getTagNames(tagIds = [], tagsHash = {}) {
   return tagIds.map(tagId => tagsHash?.[tagId]?.name || tagId).filter(Boolean)
 }
 
-function moveNoteToStatus(columns, noteId, nextStatus) {
+function moveNoteToStatus(columns, noteId, nextStatus, updatedAt = Date.now()) {
   let movedNote = null
 
   const nextColumns = columns.map(column => {
@@ -312,7 +337,7 @@ function moveNoteToStatus(columns, noteId, nextStatus) {
         movedNote = {
           ...note,
           status: nextStatus,
-          updatedAt: Date.now()
+          updatedAt
         }
       }
     }
@@ -352,37 +377,46 @@ function getNotePreview(body, maxLength) {
   if (!text) return ''
   if (text.length <= maxLength) return text
 
-  return `${text.slice(0, maxLength).trim()}...`
+  const end = /[\uD800-\uDBFF]/.test(text[maxLength - 1]) ? maxLength - 1 : maxLength
+  return `${text.slice(0, end).trim()}...`
 }
 
-async function updateNoteStatus(noteId, status) {
-  const currentNoteId = inkdrop.store.getState().editingNote?._id
-  const timestamp = Date.now()
-  const { Note } = require('inkdrop').models
-  const note = await Note.loadWithId(noteId)
+function isMissingNote(error) {
+  return error.name === 'not_found' || error.status === 404 || error.statusCode === 404
+}
 
-  if (!note) {
-    throw new Error('Note not found.')
+async function updateNoteStatus(noteId, status, timestamp, committed) {
+  try {
+    const { models, actions } = require('inkdrop')
+    const note = await models.Note.loadWithId(noteId).catch(error => {
+      if (!isMissingNote(error)) throw error
+    })
+    if (!note) {
+      // No column owns a deleted note.
+      committed = { status: null }
+      throw new Error('Note not found.')
+    }
+
+    if (note.status !== status) {
+      note.status = status
+      note.updatedAt = timestamp
+      await note.save()
+    }
+
+    // An editor failure after save must not undo a committed move.
+    committed = { status, updatedAt: note.updatedAt }
+    const editor = inkdrop.store.getState().editingNote
+    if (editor?._id === noteId) {
+      const patch = editor.updatedAt > note.updatedAt ? { status } : committed
+      inkdrop.store.dispatch(actions.editingNote.update(patch))
+    }
+  } catch (error) {
+    inkdrop.notifications.addError('Status Kanban', {
+      detail: error.message,
+      dismissable: true
+    })
   }
-
-  if (note.status === status) {
-    return
-  }
-
-  note.status = status
-  note.updatedAt = timestamp
-  await note.save()
-
-  if (currentNoteId === noteId) {
-    const { actions } = require('inkdrop')
-
-    inkdrop.store.dispatch(
-      actions.editingNote.update({
-        status,
-        updatedAt: timestamp
-      })
-    )
-  }
+  return committed
 }
 
 function getLocalDB() {

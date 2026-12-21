@@ -35,6 +35,8 @@ class Plugin {
   }
 
   activate() {
+    if (this.sub) return
+
     this.originalEditorLayout = inkdrop.components.getComponentClass('EditorLayout')
     this.originalStatusSection = inkdrop.components.getComponentClass(
       'SideBarMenuSectionStatus'
@@ -70,24 +72,25 @@ class Plugin {
   }
 
   deactivate() {
+    if (!this.sub) return
     hideBoard()
+    this.sub.dispose()
+    this.sub = null
 
-    if (this.sub) {
-      this.sub.dispose()
-      this.sub = null
+    // A later plugin may still render our wrapper inside its own component.
+    for (const [name, wrapper, original] of [
+      ['SideBarMenuSectionStatus', this.statusKanbanStatusSection, this.originalStatusSection],
+      ['EditorLayout', this.statusKanbanEditorLayout, this.originalEditorLayout]
+    ]) {
+      if (!wrapper) continue
+      wrapper.disabled = true
+      if (inkdrop.components.getComponentClass(name) === wrapper) {
+        inkdrop.components.registerClass(original, name)
+      }
     }
 
-    if (this.originalStatusSection) {
-      inkdrop.components.registerClass(
-        this.originalStatusSection,
-        'SideBarMenuSectionStatus'
-      )
-    }
-
-    if (this.originalEditorLayout) {
-      inkdrop.components.registerClass(this.originalEditorLayout, 'EditorLayout')
-    }
-
+    this.originalStatusSection = this.statusKanbanStatusSection = null
+    this.originalEditorLayout = this.statusKanbanEditorLayout = null
     refreshKanbanLayouts()
   }
 }

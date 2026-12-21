@@ -6,16 +6,16 @@
   min-height: 0;
   height: 100%;
   overflow: hidden;
+}
 
-  .ui.error.message,
-  &__empty-state {
-    margin: auto;
-  }
+.status-kanban-editor-view .ui.error.message,
+.status-kanban-note-list-bar-container__empty-state {
+  margin: auto;
+}
 
-  &__empty-state {
-    color: var(--muted-text-color);
-    font-size: 0.9em;
-  }
+.status-kanban-note-list-bar-container__empty-state {
+  color: var(--muted-text-color);
+  font-size: 0.9em;
 }
 
 .status-kanban-status-section {
@@ -26,14 +26,16 @@
   position: absolute;
   top: 0;
   left: 0;
-  right: 0;
-  height: 38px;
+  /* Leave the native disclosure and the first status filter clickable. */
+  right: 32px;
+  height: 30px;
   border: 0;
   background: transparent;
   cursor: pointer;
   z-index: 3;
 }
 
+.status-kanban-status-section .sidebar-menu-section-status .content,
 [data-status-kanban-header-label='true'] {
   color: var(--text-color) !important;
   opacity: 1 !important;
@@ -75,7 +77,7 @@
   gap: 14px;
   flex: 1;
   min-height: 100%;
-  min-width: max-content;
+  min-width: 0;
   overflow-x: auto;
 }
 
@@ -159,6 +161,7 @@
 .status-kanban-card {
   display: block;
   width: 100%;
+  overflow-wrap: anywhere;
   border: 1px solid var(--border-color);
   border-radius: 10px;
   background: var(--page-background);
@@ -199,6 +202,17 @@
   font-size: 0.84em;
   line-height: 1.55;
   margin-top: 8px;
+}
+
+.status-kanban-card.is-active .status-kanban-card__snippet {
+  color: inherit;
+}
+
+.status-kanban-card:focus-visible,
+.status-kanban-status-section__button:focus-visible,
+.status-kanban-editor-view__header button:focus-visible {
+  outline: 2px solid var(--text-color);
+  outline-offset: -3px;
 }
 
 .status-kanban-card__tags {

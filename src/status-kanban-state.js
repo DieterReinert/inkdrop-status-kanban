@@ -9,9 +9,18 @@ export function isBoardOpen() {
 
 export function showBoard() {
   if (boardOpen) return
-  ensureStoreSubscription()
-  boardOpen = true
+  if (!inkdrop.store) {
+    inkdrop.notifications.addError('Status Kanban', {
+      detail: 'Inkdrop is not ready yet. Try opening the board again.',
+      dismissable: true
+    })
+    return
+  }
   openedNavigationKey = getNavigationKey()
+  storeUnsubscribe = inkdrop.store.subscribe(() => {
+    if (openedNavigationKey !== getNavigationKey()) hideBoard()
+  })
+  boardOpen = true
   emit()
 }
 
@@ -19,6 +28,8 @@ export function hideBoard() {
   if (!boardOpen) return
   boardOpen = false
   openedNavigationKey = null
+  storeUnsubscribe()
+  storeUnsubscribe = null
   emit()
 }
 
@@ -42,18 +53,6 @@ function emit() {
   for (const listener of listeners) {
     listener(boardOpen)
   }
-}
-
-function ensureStoreSubscription() {
-  if (storeUnsubscribe) return
-
-  storeUnsubscribe = inkdrop.store.subscribe(() => {
-    if (!boardOpen) return
-
-    if (openedNavigationKey !== getNavigationKey()) {
-      hideBoard()
-    }
-  })
 }
 
 function getNavigationKey() {
