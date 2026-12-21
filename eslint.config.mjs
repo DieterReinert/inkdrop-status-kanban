@@ -5,7 +5,7 @@ import globals from 'globals'
 
 export default [
   {
-    ignores: ['lib']
+    ignores: ['lib', '.amp/in']
   },
   js.configs.recommended,
   {

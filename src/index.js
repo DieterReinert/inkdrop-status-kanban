@@ -2,6 +2,22 @@ import createStatusKanbanEditorLayout from './status-kanban-mde-layout'
 import createStatusKanbanStatusSection from './status-kanban-status-section'
 import { hideBoard, showBoard, toggleBoard } from './status-kanban-state'
 
+// Inkdrop v6 caches the editor and sidebar menus independently of the registry.
+function refreshKanbanLayouts() {
+  for (const name of [
+    'main:full',
+    'main:slim',
+    'main:distraction-free',
+    'sidebar-menu',
+    'sidebar-workspace-menu'
+  ]) {
+    const components = inkdrop.layouts.getLayout(name)
+    if (components) {
+      inkdrop.layouts.setLayout(name, [...components])
+    }
+  }
+}
+
 class Plugin {
   originalEditorLayout = null
   originalStatusSection = null
@@ -19,6 +35,8 @@ class Plugin {
   }
 
   activate() {
+    if (this.sub) return
+
     this.originalEditorLayout = inkdrop.components.getComponentClass('EditorLayout')
     this.originalStatusSection = inkdrop.components.getComponentClass(
       'SideBarMenuSectionStatus'
@@ -44,6 +62,8 @@ class Plugin {
       )
     }
 
+    refreshKanbanLayouts()
+
     this.sub = inkdrop.commands.add(document.body, {
       'status-kanban:show': showBoard,
       'status-kanban:hide': hideBoard,
@@ -52,23 +72,26 @@ class Plugin {
   }
 
   deactivate() {
+    if (!this.sub) return
     hideBoard()
+    this.sub.dispose()
+    this.sub = null
 
-    if (this.sub) {
-      this.sub.dispose()
-      this.sub = null
+    // A later plugin may still render our wrapper inside its own component.
+    for (const [name, wrapper, original] of [
+      ['SideBarMenuSectionStatus', this.statusKanbanStatusSection, this.originalStatusSection],
+      ['EditorLayout', this.statusKanbanEditorLayout, this.originalEditorLayout]
+    ]) {
+      if (!wrapper) continue
+      wrapper.disabled = true
+      if (inkdrop.components.getComponentClass(name) === wrapper) {
+        inkdrop.components.registerClass(original, name)
+      }
     }
 
-    if (this.originalStatusSection) {
-      inkdrop.components.registerClass(
-        this.originalStatusSection,
-        'SideBarMenuSectionStatus'
-      )
-    }
-
-    if (this.originalEditorLayout) {
-      inkdrop.components.registerClass(this.originalEditorLayout, 'EditorLayout')
-    }
+    this.originalStatusSection = this.statusKanbanStatusSection = null
+    this.originalEditorLayout = this.statusKanbanEditorLayout = null
+    refreshKanbanLayouts()
   }
 }
 

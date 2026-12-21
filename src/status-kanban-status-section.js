@@ -4,6 +4,7 @@ import { showBoard } from './status-kanban-state'
 export default function createStatusKanbanStatusSection(OriginalStatusSection) {
   const StatusKanbanStatusSection = props => {
     const rootRef = useRef(null)
+    const { disabled } = StatusKanbanStatusSection
     const handleClick = useCallback(() => {
       showBoard()
     }, [])
@@ -24,7 +25,9 @@ export default function createStatusKanbanStatusSection(OriginalStatusSection) {
       })
 
       return () => observer.disconnect()
-    }, [])
+    }, [disabled])
+
+    if (disabled) return <OriginalStatusSection {...props} />
 
     return (
       <div className="status-kanban-status-section" ref={rootRef}>

@@ -5,10 +5,13 @@ import { hideBoard, isBoardOpen, subscribe } from './status-kanban-state'
 export default function createStatusKanbanEditorLayout(OriginalEditorLayout) {
   const StatusKanbanEditorLayout = props => {
     const [boardOpen, setBoardOpen] = useState(isBoardOpen())
+    const { disabled } = StatusKanbanEditorLayout
 
-    useEffect(() => subscribe(setBoardOpen), [])
+    useEffect(() => {
+      if (!disabled) return subscribe(setBoardOpen)
+    }, [disabled])
 
-    if (!boardOpen) {
+    if (disabled || !boardOpen) {
       return <OriginalEditorLayout {...props} />
     }
 
