@@ -257,15 +257,24 @@ async function findAllNotesWithStatus(db, status) {
       sort: [{ updatedAt: 'desc' }],
       includeDocs: true
     })
-    const currentDocs = result.docs || (await Promise.all((result.rows || []).map(row => row.doc || db.notes.get(row._id)))).filter(Boolean)
+    const currentDocs = result.docs ?? await Promise.all(
+      (result.rows ?? []).map(row => {
+        if (row.doc) return row.doc
+        const id = row.id ?? row._id
+        return id && db.notes.get(id)
+      })
+    )
 
-    docs.push(...currentDocs)
+    docs.push(...currentDocs.filter(Boolean))
 
-    if (currentDocs.length < PAGE_LIMIT) {
-      break
+    // Inkdrop 6.2+ advances the cursor before dropping deleted notes from rows.
+    if (result.cursor === null) break
+    if (result.cursor?.skip > skip) {
+      skip = result.cursor.skip
+    } else {
+      if (currentDocs.length < PAGE_LIMIT) break
+      skip += currentDocs.length
     }
-
-    skip += currentDocs.length
   }
 
   return docs.sort(sortNotes)
